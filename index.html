@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>NAVAR · Gestión de Taller</title>
+  <meta name="theme-color" content="#0b1c31"/>
+  <link rel="manifest" href="manifest.webmanifest"/>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .input { width:100%; border-radius:0.5rem; border:1px solid #d1d5db; padding:0.5rem 0.75rem; font-size:0.875rem; background:#fff; outline:none; }
+    .input:focus { box-shadow:0 0 0 2px rgba(59,130,246,0.5); border-color:#93c5fd; }
+    @media print { body { background: #fff !important; } header, .no-print { display: none !important; } .print-a4 { width: 210mm !important; min-height: 297mm !important; box-shadow: none !important; border: none !important; } }
+  </style>
+</head>
+<body class="min-h-screen w-full bg-gray-50 text-gray-900">
+  <header class="px-4 py-3 border-b bg-white sticky top-0 z-10 no-print">
+    <div class="max-w-7xl mx-auto flex items-center gap-3">
+      <div class="font-bold text-xl">NAVAR · Gestión simple</div>
+      <div class="text-sm text-gray-500">PC/Móvil · formulario + vista previa · PDF · offline</div>
+    </div>
+  </header>
+  <div id="root"></div>
+
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(console.error); });
+    }
+  </script>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+    const CATALOG = [
+      { cat: "Motor y transmisión", items: [
+        { key: "aceite", label: "Cambio de aceite y filtro de aceite", wantsKm: true },
+        { key: "filtro_aire", label: "Revisión y/o reemplazo de filtro de aire", wantsKm: true },
+        { key: "filtro_combustible", label: "Revisión y/o reemplazo de filtro de combustible", wantsKm: true },
+        { key: "correa", label: "Revisión de correa de distribución y accesorios (posible reemplazo)", wantsKm: true },
+        { key: "bujias_precal", label: "Revisión de bujías y cables (o precalentadores en diésel)", wantsKm: true },
+        { key: "fugas", label: "Control de fugas de aceite y refrigerante" },
+        { key: "transmision", label: "Control de caja de cambios y diferencial (nivel y estado del lubricante)", wantsKm: true },
+        { key: "post_botadores", label: "Control post-cambio de aceite de botadores" },
+      ]},
+      { cat: "Sistema de refrigeración", items: [
+        { key: "nivel_refrigerante", label: "Control de nivel y calidad del refrigerante" },
+        { key: "cambio_refrigerante", label: "Reemplazo de refrigerante según periodo", wantsKm: true },
+        { key: "bomba_termostato", label: "Revisión de bomba de agua y termostato" },
+        { key: "radiador_mangueras", label: "Control de radiador y mangueras" },
+      ]},
+      { cat: "Frenos", items: [
+        { key: "pastillas_discos", label: "Control de pastillas y discos (próximo cambio)", wantsKm: true },
+        { key: "zapatas_campanas", label: "Control de zapatas y campanas (si aplica) (próximo cambio)", wantsKm: true },
+        { key: "liquido_frenos", label: "Revisión y reemplazo de líquido de frenos" },
+        { key: "canios_flexibles", label: "Inspección de caños y flexibles de freno" },
+      ]},
+      { cat: "Suspensión y dirección", items: [
+        { key: "amortiguadores_resortes", label: "Control de amortiguadores y resortes" },
+        { key: "rotulas_bujes_parrillas", label: "Revisión de rótulas, bujes y parrillas" },
+        { key: "alineacion_balanceo", label: "Verificación de alineación y balanceo", wantsKm: true },
+        { key: "cremallera_bomba", label: "Revisión de cremallera y bomba de dirección" },
+      ]},
+      { cat: "Sistema eléctrico", items: [
+        { key: "bateria_alternador", label: "Control de batería y carga del alternador" },
+        { key: "luces_fusibles", label: "Verificación de luces y fusibles" },
+        { key: "motor_arranque", label: "Revisión de motor de arranque" },
+        { key: "sensores_abs_o2", label: "Chequeo de sensores (ABS, oxígeno, etc.)" },
+      ]},
+      { cat: "Neumáticos", items: [
+        { key: "presion_desgaste", label: "Control de presión y desgaste de cubiertas" },
+        { key: "rotacion", label: "Rotación de neumáticos", wantsKm: true },
+        { key: "auxilio", label: "Verificación de rueda de auxilio" },
+      ]},
+      { cat: "Otros ítems útiles", items: [
+        { key: "escape_catalizador", label: "Revisión de escape y catalizador" },
+        { key: "ac_filtro_cabina", label: "Chequeo de aire acondicionado y filtro de cabina", wantsKm: true },
+        { key: "limpiaparabrisas_agua", label: "Control de escobillas y nivel de agua" },
+        { key: "carroceria_cerraduras", label: "Inspección de carrocería, cerraduras y bisagras" },
+      ]},
+    ];
+    const defaultProximos=()=>{const m={};CATALOG.forEach(g=>g.items.forEach(it=>m[it.key]={on:false,km:"",nota:""}));return m;};
+    const money=(n)=>(isNaN(n)?"-":n.toLocaleString("es-AR",{style:"currency",currency:"ARS",maximumFractionDigits:0}));
+    const todayISO=()=>new Date().toISOString().slice(0,10);
+    const uid=()=>Math.random().toString(36).slice(2,10);
+    const fmtKm=(v)=>{const n=parseInt(v,10);return isNaN(n)?"":n.toLocaleString("es-AR");};
+    const normPlate=(s)=>(s||"").toUpperCase().replace(/\s+/g,"");
+
+    function App(){
+      const [orders,setOrders]=React.useState([]);
+      const [filter,setFilter]=React.useState("");
+      const [current,setCurrent]=React.useState(createEmptyOrder());
+      const previewRef=React.useRef(null);
+      React.useEffect(()=>{try{const s=localStorage.getItem("navar_orders_v1");if(s) setOrders(JSON.parse(s));const d=localStorage.getItem("navar_current_v1");if(d) setCurrent(JSON.parse(d));}catch(e){}},[]);
+      React.useEffect(()=>localStorage.setItem("navar_orders_v1",JSON.stringify(orders)),[orders]);
+      React.useEffect(()=>localStorage.setItem("navar_current_v1",JSON.stringify(current)),[current]);
+      const totals=React.useMemo(()=>{const sub=current.items.reduce((a,it)=>a+(toNum(it.cantidad)*toNum(it.precio)*(1-toNum(it.descPct)/100)),0);return{sub,total:sub};},[current.items]);
+      function toNum(v){const n=parseFloat(v);return isNaN(n)?0:n;}
+      function createEmptyOrder(){return{id:uid(),taller:{nombre:"NAVAR Taller Mecánico",lema:"Gracias por elegirnos",ubicacion:"Colonia Liebig – Apóstoles",telefono:"3756-508359"},vehiculo:{marcaModelo:"",anio:"",patente:"",cliente:"",fecha:todayISO(),km:"",descripcion:""},items:[{tipo:"MO",descripcion:"",cantidad:1,precio:"",descPct:0}],manoObraTexto:"",observaciones:"",proximos:defaultProximos(),notas:""};}
+      function loadExample(){const kmBase=180000;setCurrent({id:uid(),taller:{nombre:"NAVAR Taller Mecánico",lema:"Gracias por elegirnos",ubicacion:"Colonia Liebig – Apóstoles",telefono:"3756-508359"},vehiculo:{marcaModelo:"Chevrolet Celta 1.4 2012",anio:"2011",patente:"LMI 665",cliente:"Javier Zamaczuk",fecha:todayISO(),km:String(kmBase),descripcion:"Cambio de distribución completo; chequeos varios."},items:[{tipo:"MO",descripcion:"Distribución con Bomba de Agua",cantidad:1,precio:180000,descPct:10},{tipo:"Repuesto",descripcion:"Agua Destilada",cantidad:1,precio:5000,descPct:0},{tipo:"Repuesto",descripcion:"Refrigerante Concentrado (ROJO)",cantidad:1,precio:11000,descPct:0}],manoObraTexto:"Cambio de Distribución Completo (correa, bomba de agua, tensor), ajuste de protector de disco rueda izquierda, ajuste de bulones de amortiguador y portamaza delantero.",observaciones:"",proximos:{...defaultProximos(),aceite:{on:true,km:String(kmBase+10000),nota:"próx. servicio"},filtro_aire:{on:true,km:String(kmBase+15000),nota:""},correa:{on:true,km:String(kmBase+60000),nota:"verificar ruido/estado"},bujias_precal:{on:true,km:String(kmBase+40000),nota:""}},notas:"Control de cambio de correa a los 240.000 km."});}
+      function getHistoryByPlate(p){p=normPlate(p);if(!p)return[];return orders.filter(o=>normPlate(o.vehiculo?.patente)===p).sort((a,b)=>(a.vehiculo?.fecha||"")<(b.vehiculo?.fecha||"")?1:-1);}
+      function loadFromPlate(p){const h=getHistoryByPlate(p);if(!h.length){alert("No hay historial para esa patente.");return;}const last=h[0];setCurrent({...current,vehiculo:{...current.vehiculo,marcaModelo:last.vehiculo.marcaModelo,anio:last.vehiculo.anio,patente:normPlate(last.vehiculo.patente),cliente:last.vehiculo.cliente,descripcion:last.vehiculo.descripcion,fecha:todayISO(),km:current.vehiculo.km||""},proximos:last.proximos||defaultProximos(),notas:last.notas||""});}
+      function maybeAutoLoadByPlate(v){const h=getHistoryByPlate(v);if(h.length&&confirm(`Se encontraron ${h.length} órdenes de ${normPlate(v)}.\n¿Cargar datos del último como plantilla?`)){loadFromPlate(v);}}
+      function addItem(){setCurrent({...current,items:[...current.items,{tipo:"Repuesto",descripcion:"",cantidad:1,precio:"",descPct:0}]});}
+      function removeItem(i){const n=[...current.items];n.splice(i,1);setCurrent({...current,items:n.length?n:[{tipo:"Repuesto",descripcion:"",cantidad:1,precio:"",descPct:0}]});}
+      function updateItem(i,f,val){const n=current.items.map((it,ix)=>ix===i?{...it,[f]:val}:it);setCurrent({...current,items:n});}
+      function saveOrder(){if(!current.vehiculo.patente){alert("Falta la patente.");return;}const ix=orders.findIndex(o=>o.id===current.id);if(ix>=0){const n=[...orders];n[ix]=current;setOrders(n);}else{setOrders([current,...orders]);}alert("Orden guardada");}
+      function newOrder(){setCurrent(createEmptyOrder());}
+      function deleteOrder(id){if(!confirm("¿Eliminar esta orden?"))return;setOrders(orders.filter(o=>o.id!==id));if(current.id===id)newOrder();}
+      function openOrder(o){setCurrent(o);}
+      async function exportPDF(){const el=previewRef.current;if(!el)return;const loadScript=(src)=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.async=true;s.onload=res;s.onerror=()=>rej(new Error('No se pudo cargar '+src));document.head.appendChild(s);});const ensure=async()=>{if(!window.html2canvas){await loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');}if(!(window.jspdf&&window.jspdf.jsPDF)){await loadScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js');}};try{await ensure();const html2canvas=window.html2canvas;const {jsPDF}=window.jspdf;const canvas=await html2canvas(el,{scale:2,useCORS:true,backgroundColor:"#ffffff"});const img=canvas.toDataURL("image/png");const pdf=new jsPDF({orientation:"p",unit:"mm",format:"a4"});const pw=pdf.internal.pageSize.getWidth();const ph=pdf.internal.pageSize.getHeight();const iw=pw;const ih=canvas.height*(iw/canvas.width);if(ih<=ph){pdf.addImage(img,"PNG",0,0,iw,ih);}else{let y=0;const pxPerMM=canvas.height/(ih);while(y<canvas.height){const sliceH=Math.min(canvas.height-y,Math.floor(ph*pxPerMM));const pageCanvas=document.createElement("canvas");pageCanvas.width=canvas.width;pageCanvas.height=sliceH;const ctx=pageCanvas.getContext("2d");ctx.drawImage(canvas,0,y,canvas.width,sliceH,0,0,canvas.width,sliceH);const pageImg=pageCanvas.toDataURL("image/png");pdf.addImage(pageImg,"PNG",0,0,pw,(sliceH/pxPerMM));y+=sliceH;if(y<canvas.height)pdf.addPage();}}const name=`Orden-${current.vehiculo.patente||'SINPAT'}-${current.vehiculo.fecha||todayISO()}.pdf`;pdf.save(name);}catch(e){alert("No se pudo generar el PDF en esta vista previa. Probá con Imprimir o abrí en navegador."+e.message);}}
+      const filtered=React.useMemo(()=>{const q=filter.trim().toLowerCase();if(!q)return orders;return orders.filter(o=>[o.vehiculo.patente,o.vehiculo.marcaModelo,o.vehiculo.cliente].join(" ").toLowerCase().includes(q));},[orders,filter]);
+      const plateHistory=React.useMemo(()=>getHistoryByPlate(current.vehiculo.patente),[orders,current.vehiculo.patente]);
+      return (<main className="max-w-7xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <section className="bg-white rounded-2xl shadow p-4">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="text-lg font-semibold">Carga de orden</div>
+            <div className="flex gap-2">
+              <button onClick={loadExample} className="px-3 py-2 rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-sm">Cargar ejemplo</button>
+              <button onClick={newOrder} className="px-3 py-2 rounded bg-gray-100 hover:bg-gray-200 text-gray-800 text-sm">Nueva</button>
+              <button onClick={saveOrder} className="px-3 py-2 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-sm">Guardar</button>
+              <button onClick={()=>deleteOrder(current.id)} className="px-3 py-2 rounded bg-rose-600 hover:bg-rose-700 text-white text-sm">Eliminar</button>
+            </div>
+          </div>
+          <fieldset className="grid grid-cols-2 gap-3 border rounded-xl p-3 mb-3">
+            <legend className="px-2 text-sm text-gray-500">Taller</legend>
+            <input className="input" placeholder="Nombre del taller" value={current.taller.nombre} onChange={e=>setCurrent({...current,taller:{...current.taller,nombre:e.target.value}})} />
+            <input className="input" placeholder="Lema" value={current.taller.lema} onChange={e=>setCurrent({...current,taller:{...current.taller,lema:e.target.value}})} />
+            <input className="input" placeholder="Ubicación" value={current.taller.ubicacion} onChange={e=>setCurrent({...current,taller:{...current.taller,ubicacion:e.target.value}})} />
+            <input className="input" placeholder="Teléfono" value={current.taller.telefono} onChange={e=>setCurrent({...current,taller:{...current.taller,telefono:e.target.value}})} />
+          </fieldset>
+          <fieldset className="grid grid-cols-2 gap-3 border rounded-xl p-3 mb-3">
+            <legend className="px-2 text-sm text-gray-500">Datos del vehículo</legend>
+            <input className="input" placeholder="Marca/Modelo" value={current.vehiculo.marcaModelo} onChange={e=>setCurrent({...current,vehiculo:{...current.vehiculo,marcaModelo:e.target.value}})} />
+            <input className="input" placeholder="Año" value={current.vehiculo.anio} onChange={e=>setCurrent({...current,vehiculo:{...current.vehiculo,anio:e.target.value}})} />
+            <div className="flex gap-2">
+              <input className="input" placeholder="Patente" value={current.vehiculo.patente} onChange={e=>setCurrent({...current,vehiculo:{...current.vehiculo,patente:e.target.value.toUpperCase()}})} onBlur={e=>maybeAutoLoadByPlate(e.target.value)} />
+              <button className="px-3 py-2 rounded bg-gray-100 hover:bg-gray-200 text-gray-800 text-sm" onClick={()=>loadFromPlate(current.vehiculo.patente)}>Cargar por patente</button>
+            </div>
+            <input className="input" placeholder="Cliente" value={current.vehiculo.cliente} onChange={e=>setCurrent({...current,vehiculo:{...current.vehiculo,cliente:e.target.value}})} />
+            <input className="input" type="date" value={current.vehiculo.fecha} onChange={e=>setCurrent({...current,vehiculo:{...current.vehiculo,fecha:e.target.value}})} />
+            <input className="input" placeholder="Kilometraje" value={current.vehiculo.km} onChange={e=>setCurrent({...current,vehiculo:{...current.vehiculo,km:e.target.value.replace(/\D/g,'')}})} />
+            <textarea className="input col-span-2 min-h-[60px]" placeholder="Descripción del vehículo / estado / pedido del cliente" value={current.vehiculo.descripcion} onChange={e=>setCurrent({...current,vehiculo:{...current.vehiculo,descripcion:e.target.value}})} />
+          </fieldset>
+          <fieldset className="border rounded-xl p-3 mb-3">
+            <legend className="px-2 text-sm text-gray-500">Trabajo (piezas y mano de obra)</legend>
+            <div className="overflow-auto">
+              <table className="w-full text-sm border-separate border-spacing-y-2">
+                <thead><tr className="text-left text-gray-500"><th className="px-2">Tipo</th><th className="px-2">Descripción</th><th className="px-2 w-20">Cant.</th><th className="px-2 w-28">Precio</th><th className="px-2 w-20">Desc %</th><th className="px-2 w-28 text-right">Subtotal</th><th className="px-2 w-12"></th></tr></thead>
+                <tbody>
+                  {current.items.map((it, idx) => { const sub=toNum(it.cantidad)*toNum(it.precio)*(1-toNum(it.descPct)/100); return (
+                    <tr key={idx} className="bg-gray-50 hover:bg-gray-100">
+                      <td className="px-2"><select className="input" value={it.tipo} onChange={e=>updateItem(idx,"tipo",e.target.value)}><option>Repuesto</option><option>MO</option></select></td>
+                      <td className="px-2"><input className="input" value={it.descripcion} onChange={e=>updateItem(idx,"descripcion",e.target.value)} placeholder={it.tipo==='MO'?'Detalle de mano de obra':'Nombre de la pieza'} /></td>
+                      <td className="px-2"><input className="input" type="number" min="0" value={it.cantidad} onChange={e=>updateItem(idx,"cantidad",e.target.value)} /></td>
+                      <td className="px-2"><input className="input" type="number" min="0" value={it.precio} onChange={e=>updateItem(idx,"precio",e.target.value)} /></td>
+                      <td className="px-2"><input className="input" type="number" min="0" max="100" value={it.descPct} onChange={e=>updateItem(idx,"descPct",e.target.value)} /></td>
+                      <td className="px-2 text-right font-medium">{money(sub)}</td>
+                      <td className="px-2 text-right"><button onClick={()=>removeItem(idx)} className="px-2 py-1 rounded bg-rose-100 hover:bg-rose-200 text-rose-800">×</button></td>
+                    </tr>
+                  );})}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-2"><button onClick={addItem} className="px-3 py-2 rounded bg-gray-100 hover:bg-gray-200 text-gray-800 text-sm">+ Agregar ítem</button></div>
+          </fieldset>
+          <fieldset className="border rounded-xl p-3 mb-3">
+            <legend className="px-2 text-sm text-gray-500">Mano de obra (detalle textual)</legend>
+            <textarea className="input min-h-[90px]" placeholder="Descripción general de tareas realizadas" value={current.manoObraTexto} onChange={e=>setCurrent({...current,manoObraTexto:e.target.value})} />
+          </fieldset>
+          <fieldset className="border rounded-xl p-3 mb-3">
+            <legend className="px-2 text-sm text-gray-500">Observaciones</legend>
+            <textarea className="input min-h-[60px]" value={current.observaciones} onChange={e=>setCurrent({...current,observaciones:e.target.value})} />
+          </fieldset>
+          <fieldset className="border rounded-xl p-3 mb-3">
+            <legend className="px-2 text-sm text-gray-500">Próximos reemplazos</legend>
+            <div className="text-xs text-gray-500 mb-2">Marcá ítems y, si corresponde, completá el kilómetraje objetivo y una nota.</div>
+            <div className="space-y-4">
+              {CATALOG.map((group)=>(
+                <div key={group.cat} className="border rounded-lg p-2">
+                  <div className="font-medium text-sm mb-2">{group.cat}</div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {group.items.map((it)=>(
+                      <div key={it.key} className="flex items-center gap-2">
+                        <input type="checkbox" checked={!!current.proximos[it.key]?.on} onChange={(e)=>setCurrent({...current,proximos:{...current.proximos,[it.key]:{...(current.proximos[it.key]||{km:"",nota:""}),on:e.target.checked}})} />
+                        <label className="text-sm flex-1">{it.label}</label>
+                        {it.wantsKm && (<input className="input w-28" placeholder="km" value={current.proximos[it.key]?.km||""} onChange={(e)=>setCurrent({...current,proximos:{...current.proximos,[it.key]:{...(current.proximos[it.key]||{on: true, nota:""}),km:e.target.value.replace(/\D/g,'')}}})} />)}
+                        <input className="input w-36" placeholder="nota" value={current.proximos[it.key]?.nota||""} onChange={(e)=>setCurrent({...current,proximos:{...current.proximos,[it.key]:{...(current.proximos[it.key]||{on:true}),nota:e.target.value}})} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="border rounded-xl p-3"><legend className="px-2 text-sm text-gray-500">Notas adicionales</legend><textarea className="input min-h-[60px]" value={current.notas} onChange={e=>setCurrent({...current,notas:e.target.value})} /></fieldset>
+        </section>
+        <section className="flex flex-col gap-4">
+          <div className="bg-white rounded-2xl shadow p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="text-lg font-semibold">Vista previa</div>
+              <div className="flex gap-2"><button onClick={()=>window.print()} className="px-3 py-2 rounded bg-gray-100 hover:bg-gray-200 text-gray-800 text-sm">Imprimir</button><button onClick={exportPDF} className="px-3 py-2 rounded bg-blue-600 hover:bg-blue-700 text-white text-sm">Descargar PDF</button></div>
+            </div>
+            <div ref={previewRef} className="bg-white mx-auto shadow border rounded-xl p-6 w-[210mm] min-h-[297mm] print-a4">
+              <div className="flex items-center justify-between">
+                <div><div className="text-2xl font-bold">{current.taller.lema}</div><div className="text-sm text-gray-500">{current.taller.ubicacion} · {current.taller.telefono}</div></div>
+                <div className="text-right"><div className="text-lg font-semibold">{current.taller.nombre}</div><div className="text-xs text-gray-500">Orden #{current.id.slice(-5).toUpperCase()}</div></div>
+              </div>
+              <hr className="my-4" />
+              <div className="grid grid-cols-2 gap-2 text-sm">
+                <div><span className="font-semibold">Marca/Modelo:</span> {current.vehiculo.marcaModelo || "—"}</div>
+                <div><span className="font-semibold">Año:</span> {current.vehiculo.anio || "—"}</div>
+                <div><span className="font-semibold">Patente:</span> {current.vehiculo.patente || "—"}</div>
+                <div><span className="font-semibold">Cliente:</span> {current.vehiculo.cliente || "—"}</div>
+                <div><span className="font-semibold">Fecha:</span> {current.vehiculo.fecha || "—"}</div>
+                <div><span className="font-semibold">Kilometraje:</span> {fmtKm(current.vehiculo.km) || "—"}</div>
+                <div className="col-span-2"><span className="font-semibold">Descripción del vehículo:</span> {current.vehiculo.descripcion || "—"}</div>
+              </div>
+              <div className="mt-4">
+                <div className="font-semibold mb-2">Trabajo</div>
+                <table className="w-full text-sm">
+                  <thead><tr className="text-left text-gray-500 border-b"><th className="py-1">Descripción</th><th className="py-1 w-16">Cant.</th><th className="py-1 w-28">Precio</th><th className="py-1 w-20">Desc %</th><th className="py-1 w-28 text-right">Subtotal</th></tr></thead>
+                  <tbody>
+                    {current.items.map((it, idx) => { const sub=toNum(it.cantidad)*toNum(it.precio)*(1-toNum(it.descPct)/100); return (
+                      <tr key={idx} className="border-b">
+                        <td className="py-1"><span className="font-medium">{it.tipo==='MO'?'Mano de Obra:':''}</span> {it.descripcion || "—"}</td>
+                        <td className="py-1">{it.cantidad || "—"}</td>
+                        <td className="py-1">{money(toNum(it.precio))}</td>
+                        <td className="py-1">{it.descPct ? `${toNum(it.descPct)}%` : "—"}</td>
+                        <td className="py-1 text-right">{money(sub)}</td>
+                      </tr>
+                    );})}
+                  </tbody>
+                </table>
+                <div className="flex justify-end mt-2"><div className="w-64 text-sm"><div className="flex justify-between"><span className="text-gray-600">Sub-Total</span><span className="font-medium">{money(totals.sub)}</span></div><div className="flex justify-between text-lg font-semibold"><span>Total</span><span>{money(totals.total)}</span></div></div></div>
+              </div>
+              <div className="mt-4"><div className="font-semibold">Mano de obra</div><div className="text-sm whitespace-pre-wrap">{current.manoObraTexto || "—"}</div></div>
+              <div className="mt-4 grid grid-cols-2 gap-4">
+                <div><div className="font-semibold">Observaciones</div><div className="text-sm whitespace-pre-wrap min-h-[60px]">{current.observaciones || "—"}</div></div>
+                <div><div className="font-semibold">Próximos reemplazos</div>{(()=>{const blocks=CATALOG.map((group)=>{const act=group.items.filter(it=>current.proximos[it.key]?.on);if(!act.length)return null;return (<div key={group.cat} className="mb-2"><div className="text-sm font-medium">{group.cat}</div><ul className="text-sm list-disc pl-5">{act.map((it)=>{const d=current.proximos[it.key]||{};const kmTxt=d.km?` (próximo a ${fmtKm(d.km)} km)`:"";const notaTxt=d.nota?` — ${d.nota}`:"";return <li key={it.key}>{it.label}{kmTxt}{notaTxt}</li>;})}</ul></div>);}).filter(Boolean);if(!blocks.length)return <div className="text-sm">—</div>;return blocks;})()}</div>
+              </div>
+              <div className="mt-4"><div className="font-semibold">Notas adicionales</div><div className="text-sm whitespace-pre-wrap min-h-[60px]">{current.notas || "—"}</div></div>
+              <div className="mt-8 text-center text-xs text-gray-500">{current.taller.lema}</div>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl shadow p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <div className="font-semibold">Órdenes guardadas</div>
+              <input className="input w-64" placeholder="Buscar por patente/cliente" value={filter} onChange={e=>setFilter(e.target.value)} />
+            </div>
+            <div className="max-h-64 overflow-auto divide-y">
+              {orders.length === 0 && <div className="text-sm text-gray-500 p-2">Sin resultados</div>}
+              {orders.map(o => (
+                <div key={o.id} className="flex items-center justify-between p-2 hover:bg-gray-50">
+                  <div className="text-sm"><div className="font-medium">{o.vehiculo.patente || "SIN PATENTE"} · {o.vehiculo.marcaModelo || "—"}</div><div className="text-gray-500">{o.vehiculo.cliente || "—"} · {o.vehiculo.fecha}</div></div>
+                  <div className="flex gap-2"><button className="px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-800 text-sm" onClick={()=>openOrder(o)}>Abrir</button><button className="px-2 py-1 rounded bg-rose-100 hover:bg-rose-200 text-rose-800 text-sm" onClick={()=>deleteOrder(o.id)}>Borrar</button></div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      </main>);
+    }
+    const root = ReactDOM.createRoot(document.getElementById('root')); root.render(<App />);
+  </script>
+</body>
+</html>
